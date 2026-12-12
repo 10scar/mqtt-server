@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HLK-LD6002 · Monitor de Vitales (Produccion)</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root{--bg:#0f1419;--card:#1a222c;--accent:#ff4d6d;--breath:#4da6ff;
+      --dist:#51cf66;--text:#e8edf2;--muted:#8a98a8;}
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);
+      color:var(--text);min-height:100vh;padding:24px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+    h1{font-size:22px;font-weight:600}
+    .status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+    .dot{width:10px;height:10px;border-radius:50%;background:#888;transition:.3s}
+    .dot.on{background:#51cf66;box-shadow:0 0 10px #51cf66}
+    .dot.off{background:#ff4d6d}
+    .login{background:var(--card);border-radius:12px;padding:16px;margin-bottom:18px;
+      display:flex;gap:10px;flex-wrap:wrap;align-items:center;max-width:1100px}
+    .login input{background:#0f1419;border:1px solid #2a3440;color:var(--text);
+      padding:9px 12px;border-radius:8px;font-size:14px}
+    .login button{background:var(--accent);border:none;color:#fff;padding:9px 18px;
+      border-radius:8px;font-size:14px;cursor:pointer;font-weight:600}
+    .login label{font-size:12px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;max-width:1100px}
+    .card{background:var(--card);border-radius:16px;padding:22px}
+    .card .label{font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+    .card .value{font-size:52px;font-weight:700;margin-top:8px;line-height:1}
+    .card .unit{font-size:20px;color:var(--muted);font-weight:400;margin-left:6px}
+    .card.heart .value{color:var(--accent)}
+    .card.breath .value{color:var(--breath)}
+    .card.dist .value{color:var(--dist)}
+    .card .spark{margin-top:14px;height:50px;width:100%}
+    .beat{animation:beat .5s ease}
+    @keyframes beat{0%{transform:scale(1)}30%{transform:scale(1.25)}100%{transform:scale(1)}}
+    footer{margin-top:24px;color:var(--muted);font-size:13px;max-width:1100px}
+    .meta{margin-top:6px;font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <span id="hb" style="font-size:26px">❤️</span>
+    <h1>HLK-LD6002 · Monitor de Vitales</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="statusText">Desconectado</span></div>
+  </header>
+
+  <!-- Login: host, usuario y contraseña del broker -->
+  <div class="login">
+    <label>Broker (WSS):</label>
+    <input id="host" value="radarcorazon.duckdns.org" size="26">
+    <label>Puerto:</label>
+    <input id="port" value="8884" size="5">
+    <label>Usuario:</label>
+    <input id="user" placeholder="usuario" size="12">
+    <label>Clave:</label>
+    <input id="pass" type="password" placeholder="contraseña" size="12">
+    <button id="btn">Conectar</button>
+  </div>
+
+  <div class="grid">
+    <div class="card heart">
+      <div class="label">Ritmo cardiaco</div>
+      <div class="value"><span id="heart">--</span><span class="unit">bpm</span></div>
+      <canvas class="spark" id="sparkHeart"></canvas>
+    </div>
+    <div class="card breath">
+      <div class="label">Respiracion</div>
+      <div class="value"><span id="breath">--</span><span class="unit">rpm</span></div>
+      <canvas class="spark" id="sparkBreath"></canvas>
+    </div>
+    <div class="card dist">
+      <div class="label">Distancia</div>
+      <div class="value"><span id="dist">--</span><span class="unit">cm</span></div>
+      <div class="meta" id="distMeta">sin objetivo</div>
+    </div>
+  </div>
+
+  <footer>
+    <div id="lastUpdate">Introduce usuario/contraseña y pulsa Conectar.</div>
+  </footer>
+
+<script>
+  const $ = id => document.getElementById(id);
+  const histHeart = [], histBreath = [], MAXPTS = 60;
+  let client = null;
+
+  function setStatus(ok, txt){ $("dot").className="dot "+(ok?"on":"off"); $("statusText").textContent=txt; }
+
+  function drawSpark(id,data,color){
+    const c=$(id),ctx=c.getContext("2d");
+    const w=c.width=c.clientWidth,h=c.height=c.clientHeight;ctx.clearRect(0,0,w,h);
+    if(data.length<2)return;
+    const mn=Math.min(...data),mx=Math.max(...data),r=(mx-mn)||1;
+    ctx.beginPath();
+    data.forEach((v,i)=>{const x=(i/(data.length-1))*w,y=h-((v-mn)/r)*(h-6)-3;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke();
+  }
+  function beat(){const e=$("hb");e.classList.remove("beat");void e.offsetWidth;e.classList.add("beat");}
+
+  function updateHeart(v){if(isNaN(v)||v<=0)return;$("heart").textContent=Math.round(v);
+    histHeart.push(v);if(histHeart.length>MAXPTS)histHeart.shift();drawSpark("sparkHeart",histHeart,"#ff4d6d");beat();}
+  function updateBreath(v){if(isNaN(v)||v<0)return;$("breath").textContent=Math.round(v);
+    histBreath.push(v);if(histBreath.length>MAXPTS)histBreath.shift();drawSpark("sparkBreath",histBreath,"#4da6ff");}
+  function updateDist(v,flag){const el=$("dist"),m=$("distMeta");
+    if(flag===0||isNaN(v)||v<=0){el.textContent="--";m.textContent="sin objetivo";}
+    else{el.textContent=v.toFixed(1);m.textContent="objetivo detectado";}}
+
+  function connect(){
+    const host=$("host").value.trim(), port=$("port").value.trim();
+    const user=$("user").value.trim(), pass=$("pass").value;
+    // WSS = WebSocket seguro (TLS). HiveMQ/Mosquitto exponen el path /mqtt.
+    const url=`wss://${host}:${port}/mqtt`;
+    setStatus(false,"Conectando…");
+    if(client){try{client.end(true);}catch(e){}}
+    client=mqtt.connect(url,{username:user,password:pass,reconnectPeriod:3000,
+      clientId:"web-"+Math.random().toString(16).slice(2)});
+    client.on("connect",()=>{setStatus(true,"Conectado ("+host+")");client.subscribe("radar/#");});
+    client.on("reconnect",()=>setStatus(false,"Reconectando…"));
+    client.on("close",()=>setStatus(false,"Desconectado"));
+    client.on("error",e=>setStatus(false,"Error: "+e.message));
+    client.on("message",(topic,payload)=>{
+      const msg=payload.toString();$("lastUpdate").textContent="Ultima: "+new Date().toLocaleTimeString();
+      if(topic==="radar/vitals"){try{const d=JSON.parse(msg);
+        if(d.heart!=null)updateHeart(d.heart);if(d.breath!=null)updateBreath(d.breath);
+        if(d.distance!=null)updateDist(d.distance,d.flag);}catch(e){}}
+      else if(topic==="radar/heart")updateHeart(parseFloat(msg));
+      else if(topic==="radar/breath")updateBreath(parseFloat(msg));
+      else if(topic==="radar/distance")updateDist(parseFloat(msg),1);
+    });
+  }
+  $("btn").addEventListener("click",connect);
+</script>
+</body>
+</html>

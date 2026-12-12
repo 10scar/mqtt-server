@@ -1,0 +1,49 @@
+# ============================================================
+#  PRODUCCION  -  Broker MQTT con TLS + autenticacion (EC2)
+#  Dominio: radarcorazon.duckdns.org (Let's Encrypt)
+#
+#  Uso en el EC2:
+#    1) bash setup-tls.sh            (DuckDNS + certificado)
+#    2) bash crear-usuario.sh USER PASS
+#    3) docker compose up -d
+# ============================================================
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mqtt-broker-prod
+    restart: unless-stopped
+    ports:
+      - "8883:8883"   # MQTT sobre TLS   -> ESP32
+      - "8884:8884"   # MQTT sobre WSS    -> navegador (dashboard)
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/passwd:/mosquitto/config/passwd:ro
+      - ./mosquitto/data:/mosquitto/data
+      # Certificados Let's Encrypt (generados por Certbot en el host)
+      - /etc/letsencrypt/live/${DUCKDNS_DOMAIN}/fullchain.pem:/mosquitto/certs/fullchain.pem:ro
+      - /etc/letsencrypt/live/${DUCKDNS_DOMAIN}/privkey.pem:/mosquitto/certs/privkey.pem:ro
+
+  web:
+    image: nginx:alpine
+    container_name: mqtt-web-prod
+    restart: unless-stopped
+    ports:
+      - "8080:80"     # dashboard (HTTP). Para HTTPS, ver nota en README.
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+    depends_on:
+      - mosquitto
+
+  # Renueva el certificado automaticamente (Let's Encrypt caduca a 90 dias).
+  certbot-renew:
+    image: certbot/certbot
+    container_name: certbot-renew
+    restart: unless-stopped
+    volumes:
+      - /etc/letsencrypt:/etc/letsencrypt
+    # Intenta renovar cada 12 h; solo renueva si faltan <30 dias.
+    entrypoint: >
+      sh -c "trap exit TERM;
+             while :; do certbot renew --quiet;
+             sleep 12h & wait $${!}; done"

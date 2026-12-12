@@ -1,0 +1,35 @@
+# ===== Secretos / credenciales (NUNCA subir) =====
+**/secrets.h
+**/.env
+**/passwd
+mqtt/production/.env
+mqtt/**/mosquitto/passwd
+
+# ===== Artefactos / comprimidos =====
+*.zip
+*.rar
+
+# ===== Datos y logs de mosquitto =====
+mqtt/**/mosquitto/data/
+mqtt/**/mosquitto/log/
+
+# ===== Firmware binarios del radar (no distribuir) =====
+HLK-LD6002_ESP32S3/
+firmware/*.bin
+
+# ===== Terraform (estado y credenciales) =====
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/*.tfvars
+terraform/.terraform.lock.hcl
+
+# ===== Descargas del proyecto radar (pesadas / propietarias) =====
+mqtt/mr60bha2-radar-console/
+internals/
+recovery/
+"HLK-LD6002 heart rate detection"/
+
+# ===== Sistema =====
+.DS_Store
+*.log

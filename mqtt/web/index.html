@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HLK-LD6002 · Monitor de Vitales</title>
+  <!-- Cliente MQTT sobre WebSockets -->
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    :root{
+      --bg:#0f1419; --card:#1a222c; --accent:#ff4d6d;
+      --breath:#4da6ff; --dist:#51cf66; --text:#e8edf2; --muted:#8a98a8;
+    }
+    *{box-sizing:border-box;margin:0;padding:0}
+    body{font-family:system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);
+      color:var(--text);min-height:100vh;padding:24px}
+    header{display:flex;align-items:center;gap:12px;margin-bottom:24px;flex-wrap:wrap}
+    h1{font-size:22px;font-weight:600}
+    .status{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+    .dot{width:10px;height:10px;border-radius:50%;background:#888;transition:.3s}
+    .dot.on{background:#51cf66;box-shadow:0 0 10px #51cf66}
+    .dot.off{background:#ff4d6d}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;max-width:1100px}
+    .card{background:var(--card);border-radius:16px;padding:22px;position:relative;overflow:hidden}
+    .card .label{font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:1px}
+    .card .value{font-size:52px;font-weight:700;margin-top:8px;line-height:1}
+    .card .unit{font-size:20px;color:var(--muted);font-weight:400;margin-left:6px}
+    .card.heart .value{color:var(--accent)}
+    .card.breath .value{color:var(--breath)}
+    .card.dist .value{color:var(--dist)}
+    .card .spark{margin-top:14px;height:50px;width:100%}
+    .heartbeat{display:inline-block;animation:none}
+    .beat{animation:beat .5s ease}
+    @keyframes beat{0%{transform:scale(1)}30%{transform:scale(1.25)}100%{transform:scale(1)}}
+    footer{margin-top:28px;color:var(--muted);font-size:13px;max-width:1100px}
+    .meta{margin-top:6px;font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <header>
+    <span class="heartbeat" id="hb" style="font-size:26px">❤️</span>
+    <h1>HLK-LD6002 · Monitor de Vitales</h1>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">Conectando…</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card heart">
+      <div class="label">Ritmo cardiaco</div>
+      <div class="value"><span id="heart">--</span><span class="unit">bpm</span></div>
+      <canvas class="spark" id="sparkHeart"></canvas>
+    </div>
+    <div class="card breath">
+      <div class="label">Respiracion</div>
+      <div class="value"><span id="breath">--</span><span class="unit">rpm</span></div>
+      <canvas class="spark" id="sparkBreath"></canvas>
+    </div>
+    <div class="card dist">
+      <div class="label">Distancia</div>
+      <div class="value"><span id="dist">--</span><span class="unit">cm</span></div>
+      <div class="meta" id="distMeta">sin objetivo</div>
+    </div>
+  </div>
+
+  <footer>
+    <div>Broker MQTT: <b id="brokerUrl">—</b> &nbsp;·&nbsp; Topic: <b>radar/#</b></div>
+    <div class="meta" id="lastUpdate">Esperando datos…</div>
+  </footer>
+
+<script>
+  // ---- Configuracion ----
+  // El navegador se conecta al broker por WebSocket (puerto 9001).
+  // Usa el mismo host desde el que se abre la pagina.
+  const WS_PORT = 9001;
+  const host = location.hostname || "localhost";
+  const brokerUrl = `ws://${host}:${WS_PORT}`;
+  document.getElementById("brokerUrl").textContent = brokerUrl;
+
+  const dot = document.getElementById("dot");
+  const statusText = document.getElementById("statusText");
+  const lastUpdate = document.getElementById("lastUpdate");
+
+  const histHeart = [], histBreath = [];
+  const MAXPTS = 60;
+
+  function setStatus(ok, txt){
+    dot.className = "dot " + (ok ? "on" : "off");
+    statusText.textContent = txt;
+  }
+
+  function drawSpark(canvasId, data, color){
+    const c = document.getElementById(canvasId);
+    const ctx = c.getContext("2d");
+    const w = c.width = c.clientWidth, h = c.height = c.clientHeight;
+    ctx.clearRect(0,0,w,h);
+    if(data.length < 2) return;
+    const min = Math.min(...data), max = Math.max(...data);
+    const range = (max-min) || 1;
+    ctx.beginPath();
+    data.forEach((v,i)=>{
+      const x = (i/(data.length-1))*w;
+      const y = h - ((v-min)/range)*(h-6) - 3;
+      i===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    });
+    ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
+  }
+
+  function beat(){
+    const hb = document.getElementById("hb");
+    hb.classList.remove("beat"); void hb.offsetWidth; hb.classList.add("beat");
+  }
+
+  // ---- Conexion MQTT ----
+  const client = mqtt.connect(brokerUrl, {
+    reconnectPeriod: 2000,
+    clientId: "web-" + Math.random().toString(16).slice(2)
+  });
+
+  client.on("connect", () => {
+    setStatus(true, "Conectado al broker");
+    client.subscribe("radar/#");
+  });
+  client.on("reconnect", () => setStatus(false, "Reconectando…"));
+  client.on("close",     () => setStatus(false, "Desconectado"));
+  client.on("error",     (e) => setStatus(false, "Error: " + e.message));
+
+  client.on("message", (topic, payload) => {
+    const msg = payload.toString();
+    const now = new Date().toLocaleTimeString();
+    lastUpdate.textContent = "Ultima actualizacion: " + now;
+
+    // Soporta dos formatos:
+    // 1) JSON en topic "radar/vitals": {"heart":100,"breath":18,"distance":42,"flag":1}
+    // 2) Topics separados: radar/heart, radar/breath, radar/distance
+    if (topic === "radar/vitals") {
+      try {
+        const d = JSON.parse(msg);
+        if (d.heart   != null) updateHeart(d.heart);
+        if (d.breath  != null) updateBreath(d.breath);
+        if (d.distance!= null) updateDist(d.distance, d.flag);
+      } catch(e){}
+    } else if (topic === "radar/heart")   updateHeart(parseFloat(msg));
+    else if   (topic === "radar/breath")  updateBreath(parseFloat(msg));
+    else if   (topic === "radar/distance")updateDist(parseFloat(msg), 1);
+  });
+
+  function updateHeart(v){
+    if(isNaN(v)||v<=0) return;
+    document.getElementById("heart").textContent = Math.round(v);
+    histHeart.push(v); if(histHeart.length>MAXPTS) histHeart.shift();
+    drawSpark("sparkHeart", histHeart, "#ff4d6d");
+    beat();
+  }
+  function updateBreath(v){
+    if(isNaN(v)||v<0) return;
+    document.getElementById("breath").textContent = Math.round(v);
+    histBreath.push(v); if(histBreath.length>MAXPTS) histBreath.shift();
+    drawSpark("sparkBreath", histBreath, "#4da6ff");
+  }
+  function updateDist(v, flag){
+    const el = document.getElementById("dist");
+    const meta = document.getElementById("distMeta");
+    if(flag===0 || isNaN(v) || v<=0){
+      el.textContent = "--"; meta.textContent = "sin objetivo";
+    } else {
+      el.textContent = v.toFixed(1); meta.textContent = "objetivo detectado";
+    }
+  }
+
+  setStatus(false, "Conectando…");
+</script>
+</body>
+</html>

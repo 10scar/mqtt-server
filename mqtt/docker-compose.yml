@@ -1,0 +1,26 @@
+services:
+  # Broker MQTT (Mosquitto). Expone:
+  #  - 1883: MQTT nativo (lo usa el ESP32)
+  #  - 9001: MQTT sobre WebSockets (lo usa la pagina web en el navegador)
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mqtt-broker
+    restart: unless-stopped
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+
+  # Servidor web (nginx) que sirve la pagina del dashboard.
+  web:
+    image: nginx:alpine
+    container_name: mqtt-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+    depends_on:
+      - mosquitto
