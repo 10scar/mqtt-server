@@ -2,8 +2,12 @@
 **/secrets.h
 **/.env
 **/passwd
+**/acl
 mqtt/production/.env
 mqtt/**/mosquitto/passwd
+mqtt/**/mosquitto/acl
+# config.js generado con credenciales del dashboard
+mqtt/production/web/config.js
 
 # ===== Artefactos / comprimidos =====
 *.zip

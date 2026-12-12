@@ -35,10 +35,24 @@ Esto actualiza `radarcorazon.duckdns.org` a la IP del EC2 y genera el
 certificado Let's Encrypt. (El puerto 80 debe estar abierto — ya lo está en el
 Security Group de Terraform.)
 
-### 2. Crear usuario y contraseña del broker
+### 2. Crear los DOS usuarios del broker (publicador + lector)
 ```bash
-bash crear-usuario.sh miusuario miclave_segura
+# bash crear-usuario.sh <pub_user> <pub_pass> <sub_user> <sub_pass>
+bash crear-usuario.sh esp32pub claveEsp dashboard claveWeb
 ```
+- **esp32pub** (publicador): lo usa el ESP32. Puede publicar y leer `radar/#`.
+- **dashboard** (lector): lo usa la web. SOLO puede leer `radar/#` (no publica).
+
+Esto crea tambien el archivo `acl` con los permisos.
+
+### 2b. Configurar el .env del dashboard (usuario LECTOR)
+```bash
+cp .env.example .env
+nano .env      # pon DASH_USER=dashboard y DASH_PASS=claveWeb
+```
+El dashboard tomara esas credenciales automaticamente (no se piden en la UI).
+Como es un usuario de SOLO lectura, aunque alguien las vea en el navegador,
+solo podra mirar los datos, no publicar ni dañar nada.
 
 ### 3. Levantar el broker + dashboard
 ```bash

@@ -1,0 +1,8 @@
+// Generado automaticamente desde el .env al arrancar el contenedor.
+// NO editar a mano. Las credenciales salen de las variables de entorno.
+window.RADAR_CONFIG = {
+  host: "${DASH_HOST}",
+  port: ${DASH_PORT},
+  user: "${DASH_USER}",
+  pass: "${DASH_PASS}"
+};
