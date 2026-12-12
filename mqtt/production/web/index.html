@@ -93,7 +93,8 @@
     else{el.textContent=v.toFixed(1);m.textContent="objetivo detectado";}}
 
   function connect(){
-    const url=`wss://${CFG.host}:${CFG.port}/mqtt`;
+    // Mosquitto escucha WebSocket en la raiz "/" (no en /mqtt como HiveMQ).
+    const url=`wss://${CFG.host}:${CFG.port}/`;
     setStatus(false,"Conectando…");
     client=mqtt.connect(url,{username:CFG.user,password:CFG.pass,reconnectPeriod:3000,
       clientId:"web-"+Math.random().toString(16).slice(2)});
